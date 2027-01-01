@@ -1,0 +1,18 @@
+{
+  "name": "英検2級 単熟語マスター",
+  "short_name": "英検2級",
+  "description": "高校生の英検2級対策に向けた単語・熟語テスト＆暗記アプリ",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#F2F2F7",
+  "theme_color": "#007AFF",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
