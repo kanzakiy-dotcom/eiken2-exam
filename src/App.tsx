@@ -4,6 +4,7 @@ import type {
   AppSettings,
   AppState,
   CardRating,
+  QuizType,
   TabId,
   TestSessionResult,
 } from './types/eiken';
@@ -15,6 +16,7 @@ import {
   getWeakQuestionIds,
   shuffleArray,
 } from './utils/mastery';
+import { buildVocabQuizItems, isVocabQuizType } from './utils/vocabQuiz';
 import { createInitialState, loadAppState, saveAppState } from './utils/storage';
 import { stopSpeech } from './utils/speech';
 import { Navigation } from './components/Navigation';
@@ -35,15 +37,21 @@ function createSession(
   modeId: string,
   modeLabel: string,
   questionIds: string[],
+  quizType: QuizType = 'fill_blank',
 ): ActiveQuizSession {
   const now = new Date().toISOString();
+  const vocabItems = isVocabQuizType(quizType)
+    ? buildVocabQuizItems(questionIds, ALL_QUESTIONS, quizType)
+    : undefined;
   return {
     id: `session-${Date.now()}`,
     modeId,
     modeLabel,
+    quizType,
     questionIds,
     currentIndex: 0,
     answers: {},
+    ...(vocabItems ? { vocabItems } : {}),
     startedAt: now,
     updatedAt: now,
   };
@@ -89,10 +97,15 @@ export function App() {
     [state.records],
   );
 
-  const startSessionWithIds = (modeId: string, modeLabel: string, ids: string[]) => {
+  const startSessionWithIds = (
+    modeId: string,
+    modeLabel: string,
+    ids: string[],
+    quizType: QuizType = 'fill_blank',
+  ) => {
     if (ids.length === 0) return;
     stopSpeech();
-    const session = createSession(modeId, modeLabel, ids);
+    const session = createSession(modeId, modeLabel, ids, quizType);
     setLastResult(null);
     setState((prev) => ({ ...prev, activeSession: session }));
     setActiveTab('quiz');
@@ -106,42 +119,70 @@ export function App() {
       target.id,
       target.label,
       target.questions.map((q) => q.id),
+      'fill_blank',
     );
   };
 
   const handleStartQuickMini = () => {
     const ids = shuffleArray(ALL_QUESTIONS.map((q) => q.id)).slice(0, 10);
-    startSessionWithIds('mini-10', 'ランダム10問ミニテスト', ids);
+    startSessionWithIds('mini-10', 'ランダム10問ミニテスト', ids, 'fill_blank');
   };
 
   const handleStartWordDrill = () => {
     const ids = shuffleArray(
       ALL_QUESTIONS.filter((q) => q.mainGroup === 'word').map((q) => q.id),
     ).slice(0, 10);
-    startSessionWithIds('drill-word', '単語集中10問', ids);
+    startSessionWithIds('drill-word', '単語集中10問', ids, 'fill_blank');
   };
 
   const handleStartIdiomDrill = () => {
     const ids = shuffleArray(
       ALL_QUESTIONS.filter((q) => q.mainGroup === 'idiom').map((q) => q.id),
     ).slice(0, 10);
-    startSessionWithIds('drill-idiom', '熟語集中10問', ids);
+    startSessionWithIds('drill-idiom', '熟語集中10問', ids, 'fill_blank');
   };
 
   const handleStartWeakReview = () => {
     if (weakIds.length === 0) return;
-    startSessionWithIds('weak-review', '弱点リベンジテスト', weakIds.slice(0, 17));
+    startSessionWithIds('weak-review', '弱点リベンジテスト', weakIds.slice(0, 17), 'fill_blank');
+  };
+
+  const handleStartVocabEnJa = (count: number) => {
+    const ids = shuffleArray(ALL_QUESTIONS.map((q) => q.id)).slice(0, count);
+    startSessionWithIds(`vocab-en-ja-${count}`, `単語テスト（英→日 ${count}問）`, ids, 'vocab_en_ja');
+  };
+
+  const handleStartVocabJaEn = (count: number) => {
+    const ids = shuffleArray(ALL_QUESTIONS.map((q) => q.id)).slice(0, count);
+    startSessionWithIds(`vocab-ja-en-${count}`, `単語テスト（日→英 ${count}問）`, ids, 'vocab_ja_en');
+  };
+
+  const handleStartVocabIdiomEnJa = () => {
+    const ids = shuffleArray(
+      ALL_QUESTIONS.filter((q) => q.mainGroup === 'idiom').map((q) => q.id),
+    ).slice(0, 10);
+    startSessionWithIds('vocab-idiom-en-ja-10', '熟語意味テスト（英→日 10問）', ids, 'vocab_en_ja');
+  };
+
+  const handleStartVocabWeak = () => {
+    if (weakIds.length === 0) return;
+    startSessionWithIds('vocab-weak-en-ja', '要復習 単語テスト（英→日）', weakIds.slice(0, 20), 'vocab_en_ja');
   };
 
   const handleAnswer = (questionId: string, choiceIndex: number) => {
     const question = QUESTION_MAP[questionId];
     if (!question) return;
-    const isCorrect = choiceIndex === question.correctIndex;
     const now = new Date().toISOString();
 
     setState((prev) => {
       if (!prev.activeSession) return prev;
       if (typeof prev.activeSession.answers[questionId] === 'number') return prev;
+
+      const correctIndex = isVocabQuizType(prev.activeSession.quizType)
+        ? prev.activeSession.vocabItems?.[questionId]?.correctIndex
+        : question.correctIndex;
+      if (typeof correctIndex !== 'number') return prev;
+      const isCorrect = choiceIndex === correctIndex;
 
       const existing = prev.records[questionId] ?? createEmptyRecord(questionId);
       const nextRecord = {
@@ -197,10 +238,14 @@ export function App() {
     // 最終問題の終了 → スコアを集計して履歴へ保存
     let correctCount = 0;
     const wrongQuestionIds: string[] = [];
+    const quizType: QuizType = session.quizType ?? 'fill_blank';
     for (const qid of session.questionIds) {
       const q = QUESTION_MAP[qid];
       const ans = session.answers[qid];
-      if (q && ans === q.correctIndex) {
+      const expectedIndex = isVocabQuizType(quizType)
+        ? session.vocabItems?.[qid]?.correctIndex
+        : q?.correctIndex;
+      if (typeof expectedIndex === 'number' && ans === expectedIndex) {
         correctCount += 1;
       } else {
         wrongQuestionIds.push(qid);
@@ -212,6 +257,7 @@ export function App() {
       id: `result-${Date.now()}`,
       modeId: session.modeId,
       modeLabel: session.modeLabel,
+      quizType,
       totalQuestions,
       correctCount,
       scorePercent: totalQuestions > 0 ? Math.round((correctCount / totalQuestions) * 100) : 0,
@@ -317,6 +363,8 @@ export function App() {
             onStartSet={handleStartSet}
             onStartQuickMini={handleStartQuickMini}
             onStartWeakReview={handleStartWeakReview}
+            onStartVocabEnJa={() => handleStartVocabEnJa(10)}
+            onStartVocabJaEn={() => handleStartVocabJaEn(10)}
           />
         )}
 
@@ -334,6 +382,10 @@ export function App() {
             onStartWordDrill={handleStartWordDrill}
             onStartIdiomDrill={handleStartIdiomDrill}
             onStartWeakReview={handleStartWeakReview}
+            onStartVocabEnJa={handleStartVocabEnJa}
+            onStartVocabJaEn={handleStartVocabJaEn}
+            onStartVocabIdiomEnJa={handleStartVocabIdiomEnJa}
+            onStartVocabWeak={handleStartVocabWeak}
             onStartCustomIds={startSessionWithIds}
             onAnswer={handleAnswer}
             onNextQuestion={handleNextQuestion}

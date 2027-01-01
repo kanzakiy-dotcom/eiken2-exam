@@ -106,11 +106,22 @@ export interface QuestionRecord {
   bookmarked: boolean;
 }
 
+/** テストの種別（空所補充 / 英→日単語テスト / 日→英単語テスト） */
+export type QuizType = 'fill_blank' | 'vocab_en_ja' | 'vocab_ja_en';
+
+/** 単語テスト用の4択データ（途中再開時に同じ選択肢を保持） */
+export interface VocabChoiceItem {
+  choices: [string, string, string, string];
+  correctIndex: 0 | 1 | 2 | 3;
+}
+
 /** 完了したテストセッションの記録 */
 export interface TestSessionResult {
   id: string;
   modeId: string;
   modeLabel: string;
+  /** 省略時は fill_blank 扱い（旧データ後方互換） */
+  quizType?: QuizType;
   totalQuestions: number;
   correctCount: number;
   scorePercent: number;
@@ -123,9 +134,13 @@ export interface ActiveQuizSession {
   id: string;
   modeId: string;
   modeLabel: string;
+  /** 省略時は fill_blank 扱い（旧データ後方互換） */
+  quizType?: QuizType;
   questionIds: string[];
   currentIndex: number;
   answers: Record<string, number>;
+  /** 単語テスト時の固定4択（問題IDごと） */
+  vocabItems?: Record<string, VocabChoiceItem>;
   startedAt: string;
   updatedAt: string;
 }

@@ -107,6 +107,7 @@ function makeSession(
     id: `session-${modeId}`,
     modeId,
     modeLabel,
+    quizType: 'fill_blank',
     questionIds,
     currentIndex,
     answers: {},
@@ -447,6 +448,7 @@ describe('バックアップ出力・復元のラウンドトリップ検証', (
           id: 'res-roundtrip',
           modeId: 'year-2024',
           modeLabel: '2024年度 傾向再現',
+          quizType: 'fill_blank',
           totalQuestions: 17,
           correctCount: 13,
           scorePercent: 76,
@@ -609,5 +611,54 @@ describe('sanitizeAppState の破損データ・不正型フォールバック',
     // speechRate が下限未満の場合は 0.7 にクランプ
     const lowRate = sanitizeAppState({ settings: { speechRate: 0.1 } });
     expect(lowRate?.settings.speechRate).toBe(0.7);
+  });
+
+  it('単語テストの途中セッションと旧バックアップ互換を正しく復元する', () => {
+    const q1 = ALL_QUESTIONS[0];
+    const validVocabSession = {
+      id: 'vocab-s1',
+      modeId: 'vocab-en-ja-10',
+      modeLabel: '単語テスト（英→日 10問）',
+      quizType: 'vocab_en_ja',
+      questionIds: [q1.id],
+      currentIndex: 0,
+      answers: { [q1.id]: 2 },
+      vocabItems: {
+        [q1.id]: {
+          choices: ['a', 'b', q1.targetMeaning, 'd'],
+          correctIndex: 2,
+        },
+      },
+      startedAt: '2026-05-05T10:00:00.000Z',
+      updatedAt: '2026-05-05T10:01:00.000Z',
+    };
+
+    const restored = sanitizeAppState({ activeSession: validVocabSession });
+    expect(restored?.activeSession?.quizType).toBe('vocab_en_ja');
+    expect(restored?.activeSession?.vocabItems?.[q1.id].correctIndex).toBe(2);
+
+    // vocabItems が欠損している単語テストセッションは安全に null へフォールバック
+    const brokenVocab = sanitizeAppState({
+      activeSession: {
+        ...validVocabSession,
+        vocabItems: {},
+      },
+    });
+    expect(brokenVocab?.activeSession).toBeNull();
+
+    // quizType 未定義の旧履歴データは fill_blank として互換復元される
+    const legacy = sanitizeAppState({
+      sessions: [
+        {
+          id: 'legacy-1',
+          modeId: 'year-2025',
+          modeLabel: '2025年度 傾向再現',
+          totalQuestions: 17,
+          correctCount: 11,
+          wrongQuestionIds: [],
+        },
+      ],
+    });
+    expect(legacy?.sessions[0].quizType).toBe('fill_blank');
   });
 });

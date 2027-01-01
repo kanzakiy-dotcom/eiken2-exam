@@ -1,7 +1,9 @@
-import { ChevronRight, Flame, Play, RotateCcw } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { BookCheck, ChevronRight, Flame, Languages, Play, RotateCcw } from 'lucide-react';
 import type { ActiveQuizSession } from '../types/eiken';
-import { PASS_GUIDE_PERCENT } from '../data/questions';
+import { AVAILABLE_YEARS, PASS_GUIDE_PERCENT } from '../data/questions';
 import type { SummaryStats } from '../utils/mastery';
+import { getQuizTypeLabel } from '../utils/vocabQuiz';
 
 interface HomeViewProps {
   summary: SummaryStats;
@@ -13,6 +15,8 @@ interface HomeViewProps {
   onStartSet: (setId: string) => void;
   onStartQuickMini: () => void;
   onStartWeakReview: () => void;
+  onStartVocabEnJa: () => void;
+  onStartVocabJaEn: () => void;
 }
 
 /** 目標試験日までの残り日数を返す */
@@ -37,8 +41,15 @@ export function HomeView({
   onStartSet,
   onStartQuickMini,
   onStartWeakReview,
+  onStartVocabEnJa,
+  onStartVocabJaEn,
 }: HomeViewProps) {
+  const [selectedYear, setSelectedYear] = useState<number>(AVAILABLE_YEARS[0] ?? 2025);
   const daysLeft = getDaysUntilExam(targetExamDate);
+  const visibleSets = useMemo(
+    () => summary.sets.filter((set) => set.year === selectedYear),
+    [summary.sets, selectedYear],
+  );
   const ringSize = 108;
   const strokeWidth = 10;
   const radius = (ringSize - strokeWidth) / 2;
@@ -66,7 +77,7 @@ export function HomeView({
             <div>
               <h2 className="resume-title">前回の続きから再開</h2>
               <p className="resume-sub">
-                {activeSession.modeLabel}・{answeredInActive}/{totalInActive}問 回答済み
+                {activeSession.modeLabel}・{getQuizTypeLabel(activeSession.quizType)}・{answeredInActive}/{totalInActive}問 回答済み
               </p>
             </div>
             <span className="badge badge-blue">途中保存</span>
@@ -181,11 +192,27 @@ export function HomeView({
           <h2 className="section-title">すぐ始める</h2>
         </div>
         <div className="quick-grid">
+          <button type="button" className="quick-tile" onClick={onStartVocabEnJa}>
+            <BookCheck size={20} color="var(--accent)" aria-hidden="true" />
+            <div>
+              <div className="quick-tile-title">単語テスト（英→日）</div>
+              <div className="quick-tile-meta">英語を見て意味を4択・10問</div>
+            </div>
+          </button>
+
+          <button type="button" className="quick-tile" onClick={onStartVocabJaEn}>
+            <Languages size={20} color="var(--success)" aria-hidden="true" />
+            <div>
+              <div className="quick-tile-title">単語テスト（日→英）</div>
+              <div className="quick-tile-meta">意味を見て英語を4択・10問</div>
+            </div>
+          </button>
+
           <button type="button" className="quick-tile" onClick={onStartQuickMini}>
             <Play size={20} color="var(--accent)" aria-hidden="true" />
             <div>
               <div className="quick-tile-title">10問ミニテスト</div>
-              <div className="quick-tile-meta">全5年分からランダム出題</div>
+              <div className="quick-tile-meta">空所補充をランダム出題</div>
             </div>
           </button>
 
@@ -210,13 +237,26 @@ export function HomeView({
         </div>
       </section>
 
-      {/* 過去5年分の傾向再現セット */}
+      {/* 過去5年分の傾向再現セット（年度ごとに表示して迷わず選べるように整理） */}
       <section className="section" aria-label="過去5年分の傾向再現セット">
         <div className="section-header">
-          <h2 className="section-title">過去5年分 傾向再現テスト（各17問）</h2>
+          <h2 className="section-title">過去5年分 傾向再現テスト（全{summary.sets.length}回・各17問）</h2>
+        </div>
+        <div className="filter-scroll" role="group" aria-label="年度の選択" style={{ marginBottom: 10 }}>
+          {AVAILABLE_YEARS.map((year) => (
+            <button
+              key={year}
+              type="button"
+              className="filter-chip"
+              aria-pressed={selectedYear === year}
+              onClick={() => setSelectedYear(year)}
+            >
+              {year}年度
+            </button>
+          ))}
         </div>
         <div className="list-group">
-          {summary.sets.map((set) => {
+          {visibleSets.map((set) => {
             const passed =
               set.bestScorePercent !== null && set.bestScorePercent >= PASS_GUIDE_PERCENT;
             return (

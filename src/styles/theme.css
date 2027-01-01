@@ -1368,6 +1368,91 @@ button.list-row:active:not(:disabled) {
   color: var(--danger);
 }
 
+/* 単語テスト出題カード */
+.vocab-prompt-wrap {
+  padding: 20px 6px 14px;
+  text-align: center;
+}
+
+.vocab-prompt-word {
+  margin: 0;
+  font-size: 32px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  color: var(--text-primary);
+  word-break: break-word;
+}
+
+.vocab-prompt-ja {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.45;
+  color: var(--text-primary);
+  word-break: break-word;
+}
+
+.vocab-prompt-hint {
+  margin: 10px 0 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.vocab-answer-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px;
+  margin-bottom: 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-page);
+}
+
+.vocab-answer-word {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.vocab-answer-meaning {
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.vocab-example-block {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 0.5px solid var(--separator);
+}
+
+.vocab-example-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.vocab-example-en {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--text-primary);
+  white-space: pre-line;
+  word-break: break-word;
+}
+
+.vocab-example-ja {
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+  white-space: pre-line;
+}
+
 /* 小型画面（Galaxy A51 幅412px 含む）向け微調整 */
 @media (max-width: 440px) {
   .hero-summary {
@@ -1383,7 +1468,12 @@ button.list-row:active:not(:disabled) {
     font-size: 17px;
   }
 
-  .flashcard-word {
+  .flashcard-word,
+  .vocab-prompt-word {
     font-size: 28px;
+  }
+
+  .vocab-prompt-ja {
+    font-size: 20px;
   }
 }

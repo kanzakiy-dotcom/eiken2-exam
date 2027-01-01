@@ -1,9 +1,12 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Download, RotateCcw, Upload } from 'lucide-react';
 import type { AppSettings, AppState, TestSessionResult, ThemeMode } from '../types/eiken';
 import { PASS_GUIDE_PERCENT } from '../data/questions';
 import type { SummaryStats } from '../utils/mastery';
 import { createBackupContent, parseBackupText } from '../utils/storage';
+import { getQuizTypeLabel, isVocabQuizType } from '../utils/vocabQuiz';
+
+type HistoryFilter = 'all' | 'fill_blank' | 'vocab';
 
 interface ProgressViewProps {
   summary: SummaryStats;
@@ -153,6 +156,15 @@ export function ProgressView({
   const [notice, setNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [confirmingReset, setConfirmingReset] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [historyFilter, setHistoryFilter] = useState<HistoryFilter>('all');
+
+  const filteredSessions = useMemo(() => {
+    if (historyFilter === 'all') return sessions;
+    if (historyFilter === 'vocab') {
+      return sessions.filter((s) => isVocabQuizType(s.quizType));
+    }
+    return sessions.filter((s) => !isVocabQuizType(s.quizType));
+  }, [sessions, historyFilter]);
 
   const handleExport = () => {
     try {
@@ -291,23 +303,52 @@ export function ProgressView({
 
       {/* 点数推移グラフ */}
       <section className="section" aria-label="テスト点数推移">
-        <div className="section-header">
+        <div className="section-header" style={{ flexWrap: 'wrap' }}>
           <h2 className="section-title">直近の点数推移（緑の点線：目安{PASS_GUIDE_PERCENT}点）</h2>
         </div>
+        <div style={{ marginBottom: 10 }}>
+          <div className="segmented segmented-full" role="group" aria-label="成績の絞り込み">
+            <button
+              type="button"
+              className="segmented-btn"
+              aria-pressed={historyFilter === 'all'}
+              onClick={() => setHistoryFilter('all')}
+            >
+              すべて
+            </button>
+            <button
+              type="button"
+              className="segmented-btn"
+              aria-pressed={historyFilter === 'fill_blank'}
+              onClick={() => setHistoryFilter('fill_blank')}
+            >
+              空所補充
+            </button>
+            <button
+              type="button"
+              className="segmented-btn"
+              aria-pressed={historyFilter === 'vocab'}
+              onClick={() => setHistoryFilter('vocab')}
+            >
+              単語テスト
+            </button>
+          </div>
+        </div>
         <div className="surface surface-pad">
-          <ScoreTrendChart sessions={sessions} />
+          <ScoreTrendChart sessions={filteredSessions} />
         </div>
       </section>
 
       {/* テスト履歴 */}
-      {sessions.length > 0 && (
+      {filteredSessions.length > 0 && (
         <section className="section" aria-label="テスト履歴">
           <div className="section-header">
             <h2 className="section-title">テスト履歴</h2>
           </div>
           <div className="list-group">
-            {sessions.slice(0, 12).map((s) => {
+            {filteredSessions.slice(0, 12).map((s) => {
               const passed = s.scorePercent >= PASS_GUIDE_PERCENT;
+              const isVocab = isVocabQuizType(s.quizType);
               return (
                 <div key={s.id} className="list-row">
                   <div className="list-row-main">
@@ -316,9 +357,14 @@ export function ProgressView({
                       {formatShortDate(s.completedAt)}・{s.correctCount}/{s.totalQuestions}問正解
                     </div>
                   </div>
-                  <span className={`badge ${passed ? 'badge-green' : 'badge-orange'}`}>
-                    {s.scorePercent}点
-                  </span>
+                  <div className="list-row-side">
+                    <span className={`badge ${isVocab ? 'badge-blue' : 'badge-neutral'}`}>
+                      {getQuizTypeLabel(s.quizType)}
+                    </span>
+                    <span className={`badge ${passed ? 'badge-green' : 'badge-orange'}`}>
+                      {s.scorePercent}点
+                    </span>
+                  </div>
                 </div>
               );
             })}

@@ -1,4 +1,13 @@
-import type { AppSettings, AppState, CardRating, QuestionRecord, TestSessionResult, ThemeMode } from '../types/eiken';
+import type {
+  AppSettings,
+  AppState,
+  CardRating,
+  QuestionRecord,
+  QuizType,
+  TestSessionResult,
+  ThemeMode,
+  VocabChoiceItem,
+} from '../types/eiken';
 
 const STORAGE_KEY = 'eiken2_master_state_v1';
 const CURRENT_VERSION = 1;
@@ -34,6 +43,31 @@ function normalizeTheme(value: unknown): ThemeMode {
 function normalizeCardRating(value: unknown): CardRating | null {
   if (value === 'hard' || value === 'unsure' || value === 'good') return value;
   return null;
+}
+
+function normalizeQuizType(value: unknown): QuizType {
+  if (value === 'vocab_en_ja' || value === 'vocab_ja_en' || value === 'fill_blank') {
+    return value;
+  }
+  return 'fill_blank';
+}
+
+function normalizeVocabItem(raw: unknown): VocabChoiceItem | null {
+  if (!isObject(raw)) return null;
+  if (!Array.isArray(raw.choices) || raw.choices.length !== 4) return null;
+  if (!raw.choices.every((c) => typeof c === 'string' && c.length > 0)) return null;
+  if (
+    typeof raw.correctIndex !== 'number' ||
+    !Number.isInteger(raw.correctIndex) ||
+    raw.correctIndex < 0 ||
+    raw.correctIndex > 3
+  ) {
+    return null;
+  }
+  return {
+    choices: raw.choices as [string, string, string, string],
+    correctIndex: raw.correctIndex as 0 | 1 | 2 | 3,
+  };
 }
 
 function normalizeRecord(questionId: string, raw: unknown): QuestionRecord | null {
@@ -77,6 +111,7 @@ function normalizeSession(raw: unknown): TestSessionResult | null {
     id: raw.id,
     modeId: raw.modeId,
     modeLabel: raw.modeLabel,
+    quizType: normalizeQuizType(raw.quizType),
     totalQuestions,
     correctCount,
     scorePercent,
@@ -125,16 +160,44 @@ export function sanitizeAppState(raw: unknown): AppState | null {
         }
       }
       const rawIdx = typeof a.currentIndex === 'number' && Number.isFinite(a.currentIndex) ? Math.floor(a.currentIndex) : 0;
-      activeSession = {
-        id: a.id,
-        modeId: a.modeId,
-        modeLabel: a.modeLabel,
-        questionIds,
-        currentIndex: Math.max(0, Math.min(rawIdx, questionIds.length - 1)),
-        answers,
-        startedAt: typeof a.startedAt === 'string' ? a.startedAt : new Date().toISOString(),
-        updatedAt: typeof a.updatedAt === 'string' ? a.updatedAt : new Date().toISOString(),
-      };
+      const quizType = normalizeQuizType(a.quizType);
+      const isVocab = quizType === 'vocab_en_ja' || quizType === 'vocab_ja_en';
+
+      let vocabItems: Record<string, VocabChoiceItem> | undefined;
+      let validVocab = true;
+      if (isVocab) {
+        if (!isObject(a.vocabItems)) {
+          validVocab = false;
+        } else {
+          const parsedItems: Record<string, VocabChoiceItem> = {};
+          for (const qid of questionIds) {
+            const item = normalizeVocabItem(a.vocabItems[qid]);
+            if (!item) {
+              validVocab = false;
+              break;
+            }
+            parsedItems[qid] = item;
+          }
+          if (validVocab) {
+            vocabItems = parsedItems;
+          }
+        }
+      }
+
+      if (validVocab) {
+        activeSession = {
+          id: a.id,
+          modeId: a.modeId,
+          modeLabel: a.modeLabel,
+          quizType,
+          questionIds,
+          currentIndex: Math.max(0, Math.min(rawIdx, questionIds.length - 1)),
+          answers,
+          ...(vocabItems ? { vocabItems } : {}),
+          startedAt: typeof a.startedAt === 'string' ? a.startedAt : new Date().toISOString(),
+          updatedAt: typeof a.updatedAt === 'string' ? a.updatedAt : new Date().toISOString(),
+        };
+      }
     }
   }
 

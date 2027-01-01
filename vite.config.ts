@@ -22,7 +22,9 @@ export default defineConfig({
             return 'vendor-icons';
           }
           if (id.includes('/src/data/questions/') || id.includes('\\src\\data\\questions\\')) {
-            return 'data-questions';
+            if (/year202[45]/.test(id)) return 'data-questions-recent';
+            if (/year202[123]/.test(id)) return 'data-questions-archive';
+            return 'data-questions-index';
           }
           return undefined;
         },

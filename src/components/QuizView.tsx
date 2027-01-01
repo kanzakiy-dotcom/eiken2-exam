@@ -1,4 +1,4 @@
-import { Fragment } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import {
   Bookmark,
   CheckCircle2,
@@ -13,15 +13,18 @@ import type {
   Question,
   QuestionRecord,
   QuestionSetMeta,
+  QuizType,
   TestSessionResult,
 } from '../types/eiken';
 import {
+  AVAILABLE_YEARS,
   MAIN_GROUP_LABELS,
   PASS_GUIDE_PERCENT,
   TRAP_TYPE_LABELS,
 } from '../data/questions';
 import { BLANK_MARKER, fillPromptBlank } from '../utils/mastery';
 import { isSpeechSupported, speakEnglish } from '../utils/speech';
+import { getQuizTypeLabel, isVocabQuizType } from '../utils/vocabQuiz';
 
 interface QuizViewProps {
   sets: QuestionSetMeta[];
@@ -36,7 +39,16 @@ interface QuizViewProps {
   onStartWordDrill: () => void;
   onStartIdiomDrill: () => void;
   onStartWeakReview: () => void;
-  onStartCustomIds: (modeId: string, modeLabel: string, questionIds: string[]) => void;
+  onStartVocabEnJa: (count: number) => void;
+  onStartVocabJaEn: (count: number) => void;
+  onStartVocabIdiomEnJa: () => void;
+  onStartVocabWeak: () => void;
+  onStartCustomIds: (
+    modeId: string,
+    modeLabel: string,
+    questionIds: string[],
+    quizType?: QuizType,
+  ) => void;
   onAnswer: (questionId: string, choiceIndex: number) => void;
   onNextQuestion: () => void;
   onPauseToHome: () => void;
@@ -100,6 +112,10 @@ export function QuizView({
   onStartWordDrill,
   onStartIdiomDrill,
   onStartWeakReview,
+  onStartVocabEnJa,
+  onStartVocabJaEn,
+  onStartVocabIdiomEnJa,
+  onStartVocabWeak,
   onStartCustomIds,
   onAnswer,
   onNextQuestion,
@@ -109,6 +125,11 @@ export function QuizView({
   onToggleBookmark,
 }: QuizViewProps) {
   const speechAvailable = isSpeechSupported();
+  const [selectedYear, setSelectedYear] = useState<number>(AVAILABLE_YEARS[0] ?? 2025);
+  const visibleSets = useMemo(
+    () => sets.filter((set) => set.year === selectedYear),
+    [sets, selectedYear],
+  );
 
   // 結果画面
   if (lastResult && !activeSession) {
@@ -129,7 +150,8 @@ export function QuizView({
             {lastResult.correctCount} / {lastResult.totalQuestions}
           </div>
           <div className="result-score-sub">100点換算：{lastResult.scorePercent}点</div>
-          <div className="result-badge-wrap">
+          <div className="result-badge-wrap" style={{ display: 'flex', justifyContent: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <span className="badge badge-blue">{getQuizTypeLabel(lastResult.quizType)}</span>
             <span className={`badge ${passed ? 'badge-green' : 'badge-orange'}`}>
               {passed
                 ? `合格目安（${PASS_GUIDE_PERCENT}%）を達成`
@@ -145,8 +167,9 @@ export function QuizView({
                 onClick={() =>
                   onStartCustomIds(
                     'wrong-retry',
-                    '間違えた問題の復習',
+                    `間違えた問題の復習（${getQuizTypeLabel(lastResult.quizType)}）`,
                     wrongQuestions.map((q) => q.id),
+                    lastResult.quizType ?? 'fill_blank',
                   )
                 }
               >
@@ -154,7 +177,17 @@ export function QuizView({
                 間違えた{wrongQuestions.length}問をやり直す
               </button>
             ) : (
-              <button type="button" className="btn btn-primary" onClick={onStartQuickMini}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={
+                  lastResult.quizType === 'vocab_en_ja'
+                    ? () => onStartVocabEnJa(10)
+                    : lastResult.quizType === 'vocab_ja_en'
+                      ? () => onStartVocabJaEn(10)
+                      : onStartQuickMini
+                }
+              >
                 次の10問に挑戦
               </button>
             )}
@@ -237,15 +270,41 @@ export function QuizView({
       );
     }
 
+    const currentQuizType: QuizType = activeSession.quizType ?? 'fill_blank';
+    const isVocabMode = isVocabQuizType(currentQuizType);
+    const vocabItem = isVocabMode ? activeSession.vocabItems?.[question.id] : undefined;
+
+    if (isVocabMode && !vocabItem) {
+      return (
+        <div className="surface empty-state">
+          <h2 className="empty-state-title">単語テストのデータを読み込めませんでした</h2>
+          <p className="empty-state-text">
+            一度このセッションを終了し、テスト一覧から選び直してください。
+          </p>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            style={{ marginTop: 14 }}
+            onClick={onDiscardSession}
+          >
+            テスト一覧へ
+          </button>
+        </div>
+      );
+    }
+
+    const displayChoices = vocabItem ? vocabItem.choices : question.choices;
+    const expectedIndex = vocabItem ? vocabItem.correctIndex : question.correctIndex;
     const total = activeSession.questionIds.length;
     const chosenIndex = activeSession.answers[question.id];
     const isAnswered = typeof chosenIndex === 'number';
-    const isCorrect = isAnswered && chosenIndex === question.correctIndex;
+    const isCorrect = isAnswered && chosenIndex === expectedIndex;
     const isLast = activeSession.currentIndex >= total - 1;
     const bookmarked = records[question.id]?.bookmarked === true;
     const progressPercent = Math.round(
       ((activeSession.currentIndex + (isAnswered ? 1 : 0)) / total) * 100,
     );
+    const filledExample = fillPromptBlank(question);
 
     return (
       <div>
@@ -283,31 +342,55 @@ export function QuizView({
             <span className="badge badge-blue">
               {MAIN_GROUP_LABELS[question.mainGroup]}・{question.partOfSpeech}
             </span>
-            <span className="badge badge-neutral">
-              {question.format === 'dialogue' ? '対話文' : '単文'}
-            </span>
+            {isVocabMode ? (
+              <span className="badge badge-neutral">{getQuizTypeLabel(currentQuizType)}</span>
+            ) : (
+              <span className="badge badge-neutral">
+                {question.format === 'dialogue' ? '対話文' : '単文'}
+              </span>
+            )}
             <span className="badge badge-neutral">{question.topic}</span>
           </div>
 
-          <PromptDisplay question={question} showAnswer={isAnswered} />
+          {currentQuizType === 'vocab_en_ja' ? (
+            <div className="vocab-prompt-wrap">
+              <p className="vocab-prompt-word">{question.targetExpression}</p>
+              <p className="vocab-prompt-hint">正しい日本語の意味を選んでください</p>
+            </div>
+          ) : currentQuizType === 'vocab_ja_en' ? (
+            <div className="vocab-prompt-wrap">
+              <p className="vocab-prompt-ja">{question.targetMeaning}</p>
+              <p className="vocab-prompt-hint">正しい英単語・熟語を選んでください</p>
+            </div>
+          ) : (
+            <PromptDisplay question={question} showAnswer={isAnswered} />
+          )}
 
           <div className="question-actions">
             <span style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>
               {activeSession.modeLabel}
             </span>
-            {speechAvailable && (
+            {speechAvailable && (currentQuizType !== 'vocab_ja_en' || isAnswered) && (
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
                 onClick={() =>
                   speakEnglish(
-                    isAnswered ? fillPromptBlank(question) : question.prompt.replace(BLANK_MARKER, 'blank'),
+                    isVocabMode
+                      ? question.targetExpression
+                      : isAnswered
+                        ? filledExample
+                        : question.prompt.replace(BLANK_MARKER, 'blank'),
                     speechRate,
                   )
                 }
               >
                 <Volume2 size={16} aria-hidden="true" />
-                {isAnswered ? '英文を聞く' : '問題文を聞く'}
+                {isVocabMode
+                  ? '発音を聞く'
+                  : isAnswered
+                    ? '英文を聞く'
+                    : '問題文を聞く'}
               </button>
             )}
           </div>
@@ -315,10 +398,10 @@ export function QuizView({
 
         {/* 4択の回答ボタン */}
         <div className="choice-list" role="group" aria-label="選択肢">
-          {question.choices.map((choice, idx) => {
+          {displayChoices.map((choice, idx) => {
             let className = 'choice-btn';
             if (isAnswered) {
-              if (idx === question.correctIndex) className += ' choice-btn-correct';
+              if (idx === expectedIndex) className += ' choice-btn-correct';
               else if (idx === chosenIndex) className += ' choice-btn-wrong';
               else className += ' choice-btn-dim';
             }
@@ -333,10 +416,10 @@ export function QuizView({
               >
                 <span className="choice-num">{idx + 1}</span>
                 <span className="choice-text">{choice}</span>
-                {isAnswered && idx === question.correctIndex && (
+                {isAnswered && idx === expectedIndex && (
                   <CheckCircle2 size={20} color="var(--success)" aria-hidden="true" />
                 )}
-                {isAnswered && idx === chosenIndex && idx !== question.correctIndex && (
+                {isAnswered && idx === chosenIndex && idx !== expectedIndex && (
                   <XCircle size={20} color="var(--danger)" aria-hidden="true" />
                 )}
               </button>
@@ -370,41 +453,90 @@ export function QuizView({
                 </span>
               </div>
 
-              <p className="explanation-ja" style={{ whiteSpace: 'pre-line' }}>
-                {question.promptJa}
-              </p>
-
-              <p className="explanation-body">{question.explanation}</p>
-
-              {question.coreImageTip && (
-                <div className="core-tip">
-                  <span className="core-tip-label">覚えるコツ</span>
-                  {question.coreImageTip}
-                </div>
-              )}
-
-              <div className="choice-breakdown">
-                <p className="choice-breakdown-title">全4選択肢の意味とポイント</p>
-                {question.choiceDetails.map((detail, idx) => (
-                  <div key={idx} className="choice-detail-row">
-                    <div className="choice-detail-head">
-                      <span
-                        className="choice-detail-word"
-                        style={{
-                          color:
-                            idx === question.correctIndex
-                              ? 'var(--success)'
-                              : 'var(--text-primary)',
-                        }}
-                      >
-                        {idx + 1}. {detail.word}
-                      </span>
-                      <span className="choice-detail-meaning">{detail.meaning}</span>
+              {isVocabMode ? (
+                <>
+                  <div className="vocab-answer-summary">
+                    <div style={{ minWidth: 0 }}>
+                      <div className="vocab-answer-word">{question.targetExpression}</div>
+                      <div className="vocab-answer-meaning">
+                        {question.targetMeaning}（{question.partOfSpeech}）
+                      </div>
                     </div>
-                    <p className="choice-detail-note">{detail.note}</p>
+                    {speechAvailable && (
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        aria-label="見出し語を発音"
+                        onClick={() => speakEnglish(question.targetExpression, speechRate)}
+                      >
+                        <Volume2 size={18} aria-hidden="true" />
+                      </button>
+                    )}
                   </div>
-                ))}
-              </div>
+
+                  {question.coreImageTip && (
+                    <div className="core-tip" style={{ marginTop: 0 }}>
+                      <span className="core-tip-label">覚えるコツ</span>
+                      {question.coreImageTip}
+                    </div>
+                  )}
+
+                  <div className="vocab-example-block">
+                    <div className="vocab-example-row">
+                      <div className="vocab-example-en">{filledExample}</div>
+                      {speechAvailable && (
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          aria-label="例文を発音"
+                          onClick={() => speakEnglish(filledExample, speechRate)}
+                        >
+                          <Volume2 size={18} aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                    <p className="vocab-example-ja">{question.promptJa}</p>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <p className="explanation-ja" style={{ whiteSpace: 'pre-line' }}>
+                    {question.promptJa}
+                  </p>
+
+                  <p className="explanation-body">{question.explanation}</p>
+
+                  {question.coreImageTip && (
+                    <div className="core-tip">
+                      <span className="core-tip-label">覚えるコツ</span>
+                      {question.coreImageTip}
+                    </div>
+                  )}
+
+                  <div className="choice-breakdown">
+                    <p className="choice-breakdown-title">全4選択肢の意味とポイント</p>
+                    {question.choiceDetails.map((detail, idx) => (
+                      <div key={idx} className="choice-detail-row">
+                        <div className="choice-detail-head">
+                          <span
+                            className="choice-detail-word"
+                            style={{
+                              color:
+                                idx === question.correctIndex
+                                  ? 'var(--success)'
+                                  : 'var(--text-primary)',
+                            }}
+                          >
+                            {idx + 1}. {detail.word}
+                          </span>
+                          <span className="choice-detail-meaning">{detail.meaning}</span>
+                        </div>
+                        <p className="choice-detail-note">{detail.note}</p>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
             </section>
 
             <div className="quiz-next-wrap quiz-next-wrap-sticky">
@@ -431,9 +563,75 @@ export function QuizView({
         <div className="page-meta">合格目安 {PASS_GUIDE_PERCENT}%</div>
       </header>
 
-      <section aria-label="ランダム・分野別演習">
+      <section aria-label="単語・熟語の意味テスト">
         <div className="section-header">
-          <h2 className="section-title">ランダム・分野別</h2>
+          <h2 className="section-title">単語・熟語 意味テスト（4択）</h2>
+        </div>
+        <div className="list-group">
+          <button type="button" className="list-row" onClick={() => onStartVocabEnJa(10)}>
+            <div className="list-row-main">
+              <div className="list-row-title">英→日 単語テスト（10問）</div>
+              <div className="list-row-sub">英語を見て正しい日本語の意味を選ぶ</div>
+            </div>
+            <ChevronRight size={18} color="var(--text-tertiary)" aria-hidden="true" />
+          </button>
+          <button type="button" className="list-row" onClick={() => onStartVocabEnJa(20)}>
+            <div className="list-row-main">
+              <div className="list-row-title">英→日 単語テスト（20問）</div>
+              <div className="list-row-sub">まとめて20語の意味チェック</div>
+            </div>
+            <ChevronRight size={18} color="var(--text-tertiary)" aria-hidden="true" />
+          </button>
+          <button type="button" className="list-row" onClick={() => onStartVocabEnJa(30)}>
+            <div className="list-row-main">
+              <div className="list-row-title">英→日 単語テスト（30問）</div>
+              <div className="list-row-sub">全255語からしっかり実力確認</div>
+            </div>
+            <ChevronRight size={18} color="var(--text-tertiary)" aria-hidden="true" />
+          </button>
+          <button type="button" className="list-row" onClick={() => onStartVocabJaEn(10)}>
+            <div className="list-row-main">
+              <div className="list-row-title">日→英 単語テスト（10問）</div>
+              <div className="list-row-sub">日本語の意味を見て英語を選ぶ</div>
+            </div>
+            <ChevronRight size={18} color="var(--text-tertiary)" aria-hidden="true" />
+          </button>
+          <button type="button" className="list-row" onClick={() => onStartVocabJaEn(20)}>
+            <div className="list-row-main">
+              <div className="list-row-title">日→英 単語テスト（20問）</div>
+              <div className="list-row-sub">まとめて20語の英単語・熟語チェック</div>
+            </div>
+            <ChevronRight size={18} color="var(--text-tertiary)" aria-hidden="true" />
+          </button>
+          <button type="button" className="list-row" onClick={onStartVocabIdiomEnJa}>
+            <div className="list-row-main">
+              <div className="list-row-title">熟語だけ 意味テスト（英→日 10問）</div>
+              <div className="list-row-sub">句動詞・前置詞句に絞って意味確認</div>
+            </div>
+            <ChevronRight size={18} color="var(--text-tertiary)" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="list-row"
+            disabled={weakCount === 0}
+            onClick={onStartVocabWeak}
+          >
+            <div className="list-row-main">
+              <div className="list-row-title">要復習の単語テスト（英→日）</div>
+              <div className="list-row-sub">
+                {weakCount > 0
+                  ? `要復習の${Math.min(weakCount, 20)}語を集中チェック`
+                  : '現在、要復習の単語はありません'}
+              </div>
+            </div>
+            <ChevronRight size={18} color="var(--text-tertiary)" aria-hidden="true" />
+          </button>
+        </div>
+      </section>
+
+      <section className="section" aria-label="ランダム・分野別演習">
+        <div className="section-header">
+          <h2 className="section-title">空所補充（ランダム・分野別）</h2>
         </div>
         <div className="list-group">
           <button type="button" className="list-row" onClick={onStartQuickMini}>
@@ -478,10 +676,23 @@ export function QuizView({
 
       <section className="section" aria-label="年度別セット">
         <div className="section-header">
-          <h2 className="section-title">過去5年分 傾向再現（本番形式17問）</h2>
+          <h2 className="section-title">過去5年分 傾向再現（全{sets.length}回・各17問）</h2>
+        </div>
+        <div className="filter-scroll" role="group" aria-label="年度の選択" style={{ marginBottom: 10 }}>
+          {AVAILABLE_YEARS.map((year) => (
+            <button
+              key={year}
+              type="button"
+              className="filter-chip"
+              aria-pressed={selectedYear === year}
+              onClick={() => setSelectedYear(year)}
+            >
+              {year}年度
+            </button>
+          ))}
         </div>
         <div className="list-group">
-          {sets.map((set) => (
+          {visibleSets.map((set) => (
             <button
               key={set.id}
               type="button"
